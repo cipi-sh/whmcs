@@ -75,7 +75,7 @@ The bundled `CipiApiClient` covers the entire Cipi REST API surface. Even if a f
 
 ## Requirements
 
-- **WHMCS 8.x** (provisioning module type "Server")
+- **WHMCS 8.x** (provisioning module type "Server"), on **PHP 8.0 or later**: the module uses PHP 8's `match` and `str_contains`, so a WHMCS still on PHP 7.4 cannot load it. CI checks it on PHP 8.1, 8.2 and 8.3.
 - **Cipi server** with the API enabled:
   ```bash
   cipi api <domain>
