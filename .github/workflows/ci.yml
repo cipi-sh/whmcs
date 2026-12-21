@@ -1,0 +1,64 @@
+name: ci
+
+# Every pull request, and main after each merge. The module has no automated
+# tests (a change is tested by hand on a WHMCS installation against a
+# throwaway Cipi server): what a machine can check is that every PHP file
+# compiles on the PHP versions WHMCS 8 runs on.
+#
+# The last job, ci, is the one check a pull request needs (with pr-policy):
+# it passes only when every other job of this workflow passed.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    strategy:
+      # Every version reports, not only the first that fails.
+      fail-fast: false
+      matrix:
+        php: ['8.1', '8.2', '8.3']
+    steps:
+      - uses: actions/checkout@v5
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          coverage: none
+      # A deprecation found while compiling fails too: a later PHP makes it
+      # an error, and a hoster's WHMCS moves to it with the module unchanged.
+      - name: php -l on every PHP file
+        run: |
+          status=0
+          count=0
+          while IFS= read -r -d '' f; do
+            count=$((count + 1))
+            out="$(php -d error_reporting=E_ALL -d display_errors=stderr -l "$f" 2>&1)" || status=1
+            echo "$out"
+            if grep -q 'Deprecated:' <<< "$out"; then status=1; fi
+          done < <(find . -name '*.php' -not -path './vendor/*' -not -path './.git/*' -print0 | sort -z)
+          # A module moved elsewhere must not pass because nothing was found.
+          if [ "$count" -eq 0 ]; then
+            echo "::error::no PHP file found"
+            exit 1
+          fi
+          echo "${count} files, PHP $(php -r 'echo PHP_VERSION;')"
+          exit "$status"
+
+  ci:
+    if: always()
+    needs: [lint]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every job passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "results: ${RESULTS}"
+          for r in $RESULTS; do
+            [ "$r" = success ] || { echo "::error::a job ended with: $r"; exit 1; }
+          done
